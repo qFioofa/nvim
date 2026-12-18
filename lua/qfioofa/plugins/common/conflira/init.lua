@@ -49,4 +49,5 @@ if vim.fn.isdirectory(fork) == 1 then
 	spec.branch = "dc"
 end
 
-return spec
+-- Removed on perpose
+return {}
