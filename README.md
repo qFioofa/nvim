@@ -61,7 +61,12 @@ make check-docs  # verify they are in sync
 - **Dashboard:** Custom startup screen.
 - _(Add more features based on your actual plugins)_
 
-## AI agent (Avante + MCPHub)
+## AI agent (Avante + MCPHub) — currently disabled
+
+The Avante/MCPHub modules live in `lua/qfioofa/plugins/_disabled/` and are not
+loaded. To re-enable, move `_disabled/v012/avante` and `_disabled/v012/mcphub`
+back under `lua/qfioofa/plugins/` and run `make docs`
+(see `lua/qfioofa/plugins/_disabled/README.md`).
 
 Requires Neovim 0.12+ and the `pack` profile (the default on 0.12). Avante's
 native agentic mode is wired to MCPHub's built-in Neovim server, so file edits,
@@ -70,8 +75,8 @@ shell commands, search, todos and subagents work without an external agent CLI.
 - `:AvanteChat` / `<leader>ic` — open the agent sidebar.
 - `:AgentMode plan|build` (`<leader>iP` / `<leader>ib`) — read-only planning or
   editing mode.
-- `:MCPHub` (`<leader>im`) — manage MCP servers; the config lives in
-  `mcp/servers.json`.
+- `:MCPHub` (`<leader>im`) — manage MCP servers; the server config lives next to
+  the mcphub module (`_disabled/v012/mcphub/servers.json`).
 - First install builds Avante's Rust libraries (`make`) and bundles `mcp-hub`;
   both need `node`, `npm`, `cargo` and `make`.
 - The `omniroute` provider points at `http://localhost:20128/v1`; its API key

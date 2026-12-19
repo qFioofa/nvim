@@ -1,18 +1,31 @@
-local LANGUAGES = {
-	java = "qfioofa.languages.java",
-	plantuml = "qfioofa.languages.plantuml",
-	ruby = "qfioofa.languages.ruby",
-}
+-- Language registry. One module per language under lua/qfioofa/languages/<name>/
+-- (see AGENTS.md "Module standard"): init.lua returns
+--   { ft = { ... }, setup = optional, start = function() ... end }
+-- `setup()` runs once at startup (filetype registration and the like),
+-- `start()` runs on every FileType match (buffer-local options and keymaps).
+local LANGUAGES = { "java", "plantuml", "ruby" }
 
 local function main()
-	local group =
-		vim.api.nvim_create_augroup("qfioofa-languages", { clear = true })
-	for ft, mod in pairs(LANGUAGES) do
+	local group = vim.api.nvim_create_augroup("qfioofa-languages", {
+		clear = true,
+	})
+	local modules = {}
+	for _, name in ipairs(LANGUAGES) do
+		modules[#modules + 1] = require("qfioofa.languages." .. name)
+	end
+
+	for _, module in ipairs(modules) do
+		if type(module.setup) == "function" then
+			module.setup()
+		end
+	end
+
+	for _, module in ipairs(modules) do
 		vim.api.nvim_create_autocmd("FileType", {
 			group = group,
-			pattern = ft,
+			pattern = module.ft,
 			callback = function()
-				require(mod).start()
+				module.start()
 			end,
 		})
 	end

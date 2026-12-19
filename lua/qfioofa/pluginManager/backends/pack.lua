@@ -1,10 +1,8 @@
-local GROUPS = { "common", "v012" }
-
-local function modname_candidates(repo)
-	local seg = repo:match("[^/]+$") or repo
-	seg = seg:gsub("%.git$", ""):gsub("%.nvim$", "")
-	return { seg, (seg:gsub("^nvim%-", "")), (seg:gsub("%-nvim$", "")) }
-end
+-- vim.pack backend. It has no lazy-loading semantics: every enabled spec is
+-- installed, its `init`/`config` runs at startup and its `keys` are registered
+-- immediately. The spec list comes from pluginManager/specs.lua, the same one
+-- the lazy backend uses.
+local specs_loader = require("qfioofa.pluginManager.specs")
 
 local function url(repo)
 	-- Absolute paths, ~-relative checkouts and explicit URLs are used verbatim,
@@ -17,16 +15,6 @@ local function url(repo)
 		return repo
 	end
 	return "https://github.com/" .. repo
-end
-
-local function as_specs(mod)
-	if type(mod) ~= "table" then
-		return {}
-	end
-	if type(mod[1]) == "string" then
-		return { mod }
-	end
-	return mod
 end
 
 local function pin(spec)
@@ -82,24 +70,6 @@ local function run_setup(spec)
 
 	if type(spec.config) == "function" then
 		spec.config()
-	elseif spec.opts ~= nil or spec.config == true then
-		local opts = spec.opts or {}
-		local mod
-		if spec.main then
-			local ok, m = pcall(require, spec.main)
-			mod = ok and m or nil
-		else
-			for _, cand in ipairs(modname_candidates(spec[1])) do
-				local ok, m = pcall(require, cand)
-				if ok and type(m) == "table" then
-					mod = m
-					break
-				end
-			end
-		end
-		if mod and type(mod.setup) == "function" then
-			mod.setup(opts)
-		end
 	end
 
 	for _, key in ipairs(spec.keys or {}) do
@@ -111,41 +81,6 @@ local function run_setup(spec)
 			})
 		end
 	end
-end
-
-local function scan_specs(group)
-	local dir = vim.fn.stdpath("config") .. "/lua/qfioofa/plugins/" .. group
-	local fs = vim.uv.fs_scandir(dir)
-	local specs = {}
-	while fs do
-		local nm, typ = vim.uv.fs_scandir_next(fs)
-		if not nm then
-			break
-		end
-		if typ == "directory" then
-			local ok, mod =
-				pcall(require, "qfioofa.plugins." .. group .. "." .. nm)
-			if ok then
-				for _, s in ipairs(as_specs(mod)) do
-					specs[#specs + 1] = s
-				end
-			else
-				vim.notify(
-					"[pack] failed to load "
-						.. group
-						.. "."
-						.. nm
-						.. "\n"
-						.. mod,
-					vim.log.levels.ERROR
-				)
-			end
-		end
-	end
-	table.sort(specs, function(a, b)
-		return (a.priority or 50) > (b.priority or 50)
-	end)
-	return specs
 end
 
 local function orphans(ordered, installed)
@@ -162,6 +97,9 @@ local function orphans(ordered, installed)
 	return gone
 end
 
+-- Declarative cleanup: anything installed that no enabled spec asks for is
+-- removed (a plugin disabled via `enabled = false` or moved to `_disabled/`
+-- disappears on the next start).
 local function cleanup(ordered)
 	local installed = {}
 	for _, p in ipairs(vim.pack.get()) do
@@ -169,12 +107,20 @@ local function cleanup(ordered)
 	end
 	local gone = orphans(ordered, installed)
 	if #gone > 0 then
+		vim.notify(
+			"[pack] removing plugins not in specs: " .. table.concat(gone, ", "),
+			vim.log.levels.INFO
+		)
 		pcall(vim.pack.del, gone)
 	end
 end
 
 local function register_builds(builds)
+	local group = vim.api.nvim_create_augroup("qfioofa_pack_builds", {
+		clear = true,
+	})
 	vim.api.nvim_create_autocmd("PackChanged", {
+		group = group,
 		callback = function(ev)
 			local build = builds[ev.data.spec.name]
 			if
@@ -260,10 +206,8 @@ end
 
 local function main()
 	local ordered, builds, seen = {}, {}, {}
-	for _, group in ipairs(GROUPS) do
-		for _, s in ipairs(scan_specs(group)) do
-			collect(s, ordered, builds, seen)
-		end
+	for _, spec in ipairs(specs_loader.load()) do
+		collect(spec, ordered, builds, seen)
 	end
 
 	register_builds(builds)
@@ -277,24 +221,20 @@ local function main()
 	register_commands()
 
 	for _, item in ipairs(ordered) do
-		if item.spec.enabled ~= false then
-			local ok, err = pcall(run_setup, item.spec)
-			if not ok then
-				vim.notify(
-					"[pack] setup failed: "
-						.. (item.spec.dir or item.spec[1])
-						.. "\n"
-						.. err,
-					vim.log.levels.ERROR
-				)
-			end
+		local ok, err = pcall(run_setup, item.spec)
+		if not ok then
+			vim.notify(
+				"[pack] setup failed: "
+					.. (item.spec.dir or item.spec[1])
+					.. "\n"
+					.. tostring(err),
+				vim.log.levels.ERROR
+			)
 		end
 	end
 end
 
 local function demo()
-	assert(modname_candidates("folke/flash.nvim")[1] == "flash")
-	assert(modname_candidates("rcarriga/nvim-notify")[2] == "notify")
 	assert(url("folke/flash.nvim") == "https://github.com/folke/flash.nvim")
 	assert(url("/home/me/fork.nvim") == "/home/me/fork.nvim")
 	assert(url("~/fork.nvim") == "~/fork.nvim")
@@ -311,11 +251,6 @@ local function demo()
 		fork[1].entry.src == "/home/me/fork.nvim",
 		"dir wins over the upstream slug"
 	)
-
-	local single = as_specs({ "a/b", opts = {} })
-	assert(#single == 1 and single[1][1] == "a/b")
-	assert(#as_specs({ { "a/b" }, { "c/d" } }) == 2)
-	assert(#as_specs({}) == 0)
 
 	local out, builds, seen = {}, {}, {}
 	collect({
@@ -338,7 +273,6 @@ local function demo()
 	collect({ "a/ts", branch = "master", opts = { x = 1 } }, m, {}, ms)
 	assert(#m == 1, "merged, not duplicated")
 	assert(m[1].entry.version == "master")
-	assert(m[1].spec.opts.x == 1)
 
 	local gone = orphans({
 		{ entry = { name = "keep", src = "https://github.com/a/keep" } },

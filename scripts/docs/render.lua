@@ -62,6 +62,15 @@ local function list_dir(path)
 	return out
 end
 
+local function file_exists(path)
+	local f = io.open(path, "r")
+	if f then
+		f:close()
+		return true
+	end
+	return false
+end
+
 local function count_files(path)
 	local count = 0
 	for _, item in ipairs(list_dir(path)) do
@@ -85,47 +94,45 @@ local function count_dirs(path)
 end
 
 local function plugin_inventory(data)
-	local groups = { "common", "v011", "v012" }
-	local lines = {}
-	for _, group in ipairs(groups) do
-		local entries = data.inventory[group] or {}
-		local names = vim.tbl_keys(entries)
-		table.sort(names)
-		lines[#lines + 1] = "### " .. group
-		lines[#lines + 1] = ""
-		lines[#lines + 1] = "| Module | Repository | Custom keys |"
-		lines[#lines + 1] = "| --- | --- | ---: |"
-		for _, name in ipairs(names) do
-			local item = entries[name]
-			local repos = {}
-			for _, repo in ipairs(item.repos) do
-				repos[#repos + 1] = code(repo)
-			end
-			local repo_text = #repos > 0 and table.concat(repos, "<br>")
-				or "—"
-			lines[#lines + 1] = ("| %s | %s | %d |"):format(
-				code(name),
-				repo_text,
-				item.keys
-			)
+	local names = vim.tbl_keys(data.inventory)
+	table.sort(names)
+	local lines = {
+		"| Module | Repository | Custom keys |",
+		"| --- | --- | ---: |",
+	}
+	for _, name in ipairs(names) do
+		local item = data.inventory[name]
+		local repos = {}
+		for _, repo in ipairs(item.repos) do
+			repos[#repos + 1] = code(repo)
 		end
-		lines[#lines + 1] = ""
+		local repo_text = #repos > 0 and table.concat(repos, "<br>") or "—"
+		lines[#lines + 1] = ("| %s | %s | %d |"):format(
+			code(name),
+			repo_text,
+			item.keys
+		)
 	end
 	return table.concat(lines, "\n")
 end
 
 local function project_table(root)
 	local rows = {
+		{ "lua/qfioofa/core", "shared helpers (utils, buffer order)" },
 		{
 			"lua/qfioofa/options",
 			"global options, keymaps, commands, autocmds",
 		},
-		{ "lua/qfioofa/pluginManager", "profile selection and backends" },
-		{ "lua/qfioofa/plugins/common", "plugins shared by both profiles" },
-		{ "lua/qfioofa/plugins/v011", "lazy profile only (<0.12)" },
-		{ "lua/qfioofa/plugins/v012", "pack profile only (>=0.12)" },
-		{ "lua/qfioofa/languages", "FileType language modules" },
-		{ "lua/qfioofa/java", ":JNew command and Java templates" },
+		{
+			"lua/qfioofa/pluginManager",
+			"profile selection, spec loader, backends",
+		},
+		{ "lua/qfioofa/plugins", "one directory per plugin module" },
+		{
+			"lua/qfioofa/plugins/_disabled",
+			"modules kept out of the load path",
+		},
+		{ "lua/qfioofa/languages", "one directory per language module" },
 		{ "scripts", "deploy/cleanup and docs generator" },
 		{ "scripts/docs", "collect/render AGENTS and BINDS" },
 		{ "snippets", "LuaSnip snippets" },
@@ -135,8 +142,13 @@ local function project_table(root)
 	for _, row in ipairs(rows) do
 		local path = root .. "/" .. row[1]
 		local count = count_files(path)
-		if row[1] == "lua/qfioofa/plugins/common" then
-			count = count .. " / " .. count_dirs(path) .. " plugin dirs"
+		if row[1] == "lua/qfioofa/plugins" then
+			count = count
+				.. " / "
+				.. (count_dirs(path) - 1)
+				.. " active plugin dirs"
+		elseif row[1] == "lua/qfioofa/languages" then
+			count = count .. " / " .. count_dirs(path) .. " language dirs"
 		end
 		lines[#lines + 1] = ("| %s | %s | %s |"):format(
 			code(row[1]),
@@ -192,9 +204,6 @@ local function render_binds(data, meta)
 			.. "**"
 	)
 	add("- Секций: **" .. data.stats.sections .. "**")
-	add(
-		"- Межпрофильных исходников: `common`, `v011`, `v012`"
-	)
 	add("")
 
 	for _, section in ipairs(meta.sections) do
@@ -319,28 +328,37 @@ local function render_binds(data, meta)
 	return table.concat(lines, "\n")
 end
 
+local function list_dirs_with_init(path)
+	local out = {}
+	for _, item in ipairs(list_dir(path)) do
+		if
+			item.type == "directory"
+			and item.name:sub(1, 1) ~= "_"
+			and file_exists(path .. "/" .. item.name .. "/init.lua")
+		then
+			out[#out + 1] = item.name
+		end
+	end
+	table.sort(out)
+	return out
+end
+
 local function render_agents(data, root)
 	local known_issues = {
 		"- `<leader>rn` is buffer-local LSP rename in any LSP buffer, but Ruby also maps it to `rails test <file>:<line>`. Whichever attaches last wins; resolve the binding before relying on it.",
 		"- `<leader>th` is the global toggleterm horizontal split, but LSP buffers shadow it with the inlay-hints toggle. The BINDS overlap table records both.",
 		"- `<Tab>` and `<S-Tab>` are mapped by both cmp and tabout in insert mode; the last-loaded mapping wins. Resolve or document the intended precedence.",
-		"- `<leader>tl`, `<leader>to`, and `<leader>te` are registered from `LspAttach` without `buffer`, so they become global after the first LSP attach even though their section is LSP.",
-		'- `lua/qfioofa/plugins/common/dap/keymaps.lua` and `dap/options.lua` are not wired into the active DAP spec (and `dapui` is not installed). They are listed under "inactive" in BINDS.',
-		"- `lua/qfioofa/java.lua` is a legacy duplicate of the build helpers in `lua/qfioofa/languages/java.lua`; nothing requires it.",
+		"- The pack backend is eager by design: it installs every enabled spec, runs `init`/`config` at startup and never lazy-loads. `keys` is the only lazy-loading mechanism that works on both profiles; `eager` only maps to `lazy = false` on the lazy profile.",
+		"- The pack backend removes installed plugins that no enabled spec declares (`pluginManager/backends/pack.lua` `cleanup()`); a plugin disabled with `enabled = false` or moved to `plugins/_disabled/` disappears on the next start.",
+		"- Modules under `plugins/_disabled/` are never scanned (`_disabled/README.md` explains how to bring one back: move the directory under `plugins/<name>/` and run `make docs`). `mcphub` stores its `servers.json` next to `options.lua`, so its `config` path needs updating after a move.",
+		"- Disabled modules keep their upstream lists in `AGENTS.md` history only: `conflira` needs `$CONFLIRA_DIR` pointing at the Data Center fork (upstream is Cloud-only) and credentials via `JIRA_*`/`CONFLUENCE_*`/`ATLASSIAN_ENV_FILE`; `avante` v0.5.0 requires Neovim 0.12+ and builds from source; `mcphub` permissions match shell commands by pattern, so complex wrappers can bypass them.",
+		"- `lspconfig/pickers.lua` and `telescope/keymaps.lua` both use `snacks` as the picker backend: the LSP/dashboard pickers are snacks, the remaining telescope bindings (`<leader>fF`, `<leader>fG`, git pickers) are telescope. This cross-plugin dependency is intentional and declared in the plugin inventory.",
 		"- README mentions Neovim 0.11.5; the flake pins 0.11.7 for the lazy profile and 0.12.x for the pack profile. Treat the flake as the source of truth.",
 		"- `nvim-pack-lock.json` and `lazy-lock.json` are gitignored because they are written at runtime; never hand-edit or commit them.",
-		"- On NixOS, Mason servers need the FHS wrapper in `flake.nix`; Java needs JDK 21+ (`JAVA_HOME` or `JDTLS_JAVA_HOME`).",
+		"- On NixOS, Mason servers need the FHS wrapper in `flake.nix`; Java needs JDK 21+ (`JAVA_HOME` or `JDTLS_JAVA_HOME`). The JDK search order lives in `languages/java/options.lua`.",
 		"- Ruby LSP falls back to `BUNDLE_GEMFILE=/dev/null` when the project Ruby version does not match the running interpreter or the locked gems are not installed; core indexing/navigation keeps working, project-gem features do not.",
 		"- `vim.tbl_flatten` is shimmed in `options/options.lua` for plugins that still call the removed API.",
-		"- Avante v0.5.0 requires Neovim 0.12+ and lives in `plugins/v012`; the lazy profile (0.11 and lazy on 0.12) does not load it.",
-		"- Avante plan mode is a prompt + tool-filter layer, not a separate read-only agent with its own model.",
-		"- MCPHub permissions are per tool call and match shell commands by pattern; complex shell wrappers can bypass the intended rule.",
-		"- `mcp/servers.json` is the Neovim-side MCP list; it must be kept in sync with the opencode MCP config.",
-		"- First install builds Avante from source and bundles `mcp-hub`, so it needs `node`, `npm`, `cargo`, `make` and network access.",
-		"- conflira loads a local fork from `~/conflira.nvim` (branch `dc`) when it exists, otherwise the upstream GitHub repo. The fork adds Data Center support: Bearer PAT, Jira `/rest/api/2`, Confluence `/rest/api`. Credentials never live in this repo: export `JIRA_BASE_URL`/`JIRA_PAT`/`CONFLUENCE_BASE_URL`/`CONFLUENCE_PAT`/`JIRA_DEPLOYMENT=dc`, or point `ATLASSIAN_ENV_FILE` at a `KEY=VALUE` file.",
-		"- On Jira Data Center, issue descriptions arrive as wiki markup, not ADF. conflira renders them as plain text and refuses rich-text writes (create/edit/comment) with an explicit error until ADF→wiki conversion exists; `<leader>JJ`/`<leader>Jv`/`<leader>Jt` work, `<leader>Jb` readiness rules read the raw markup.",
-		'- The Confluence page view renders storage format: page/attachment links, dates, emoticons, status badges, Jira macro keys (with summaries when the token can read the issue), tabbed and collapsible sections, a heading-based `toc`, and no empty info boxes from exporter macros. Nested context is fetched on open: a breadcrumb from `ancestors`, `children`/`include` macros, mention names resolved from `ri:userkey`, and a trailing «Дочерние страницы» section. Every extra fetch is one request per unique page/user/issue key, so a big page opens slower than the bare REST call.',
-		"- The pack backend clones `dir` forks instead of the upstream URL, so after editing `~/conflira.nvim` run `:PackDel conflira.nvim` and restart; the lazy profile uses the checkout in place.",
+		"- `languages/java` attach runs `M.build()` on every Java `FileType`, including the JDK search (`find_java`); `vim.g.jdtls_java` caches only the binary.",
 	}
 	if #data.unknown_groups > 0 then
 		known_issues[#known_issues + 1] = "- Missing which-key group definitions for: "
@@ -361,13 +379,17 @@ constraints. `README.md` is for end users and installation; do not duplicate it.
 
 ## 1. Purpose
 
-This is a personal Neovim configuration that supports two plugin backends:
+This is a personal Neovim configuration that supports two plugin backends over
+one shared spec list (`pluginManager/specs.lua`):
 
-- **lazy profile** (`<0.12`): `lazy.nvim`, imports `plugins/common` and `plugins/v011`.
-- **pack profile** (`>=0.12`): native `vim.pack`, scans `plugins/common` and `plugins/v012`.
+- **lazy profile** (`<0.12`): `lazy.nvim` loads the spec list with its own
+  lazy-loading (only `keys` lazy-loads; `eager = true` maps to `lazy = false`).
+- **pack profile** (`>=0.12`): native `vim.pack` installs and configures every
+  enabled spec at startup (no lazy-loading).
 
 Select a backend with `NVIM_PROFILE=lazy|pack` or `vim.g.qfioofa_profile`.
-The default is `pack` on Neovim 0.12+ and `lazy` otherwise.
+The default is `pack` on Neovim 0.12+ and `lazy` otherwise. Unknown values fall
+back to the default with a warning.
 
 ## 2. Repository map
 
@@ -381,8 +403,7 @@ Fixed top-level layout:
 .
 ├── init.lua                 -- vim.loader.enable(); require("qfioofa.init")()
 ├── flake.nix / flake.lock   -- Nix packages and Home Manager module
-├── lua/qfioofa/             -- all config modules
-├── mcp/servers.json         -- MCPHub servers (Avante native tools)
+├── lua/qfioofa/             -- all config modules (nothing lives outside it)
 ├── snippets/                -- LuaSnip snippets
 ├── scripts/                 -- deploy/cleanup + docs generator
 ├── Makefile                 -- fmt, lint, docs, check targets
@@ -408,120 +429,184 @@ __STATS__
 1. `init.lua` enables the Lua loader and calls `require("qfioofa.init")()`.
 2. `lua/qfioofa/init.lua` loads, in order: `options`, `pluginManager`, `languages`.
 3. `options/init.lua` loads `options`, `keymaps`, `commands`, `autocommand`.
-4. `pluginManager/init.lua` reads the profile and calls the matching backend.
-5. `languages/init.lua` registers a `FileType` autocmd that calls each language
-   module's `start()` function.
+4. `pluginManager/init.lua` reads the profile and calls the matching backend,
+   which consumes `pluginManager/specs.lua` (scan `plugins/*/init.lua`, drop
+   `enabled = false`, sort by `priority`).
+5. `languages/init.lua` calls each language module's `setup()` once and registers
+   a `FileType` autocmd that calls its `start()`.
 
-`utils.saveInit(path, root)` is the loader helper. `utils.roots` owns module
-prefixes; use it instead of hard-coded `"qfioofa."` strings in new code.
+`core.utils.save_init(module)` is the loader helper (takes a full module name;
+a module that raises an error is re-raised). `core.utils.roots` owns module
+prefixes (`options`, `plugins`, `pluginManager`, `languages`, `core`, `config`);
+use it instead of hard-coded `"qfioofa."` strings in new code.
 
-## 4. Directory conventions
+## 4. Module standard
 
-- `lua/qfioofa/options/` — global editor options, keymaps, user commands, autocmds.
-- `lua/qfioofa/pluginManager/` — profile selection and backends. Do not require
-  `lazy.nvim` outside `backends/lazy.lua`.
-- `lua/qfioofa/plugins/common/<plugin>/` — plugin specs shared by both profiles.
-  A plugin directory is discovered automatically; there is no central plugin list.
-- `lua/qfioofa/plugins/v011/<plugin>/` and `v012/<plugin>/` — profile-specific
-  specs or overrides only.
-- `lua/qfioofa/languages/` — language-specific setup and buffer-local keymaps.
-- `lua/qfioofa/java/newfile.lua` — the `:JNew` command and Java templates.
-- `lua/qfioofa/plugins/v012/avante/` — Avante agent config, tools, modes and
-  prompts. Avante v0.5.0 requires Neovim 0.12+, so it is pack-only.
-- `lua/qfioofa/plugins/v012/mcphub/` — MCPHub client, permissions and the
-  built-in `neovim` MCP server used by Avante.
-- `mcp/servers.json` — MCP server definitions; keep it in sync with
-  `~/.config/opencode/opencode.jsonc`.
-- `snippets/` — own LuaSnip snippets, loaded with priority over friendly-snippets.
-
-Each plugin directory normally contains:
+Everything the editor runs lives under `lua/qfioofa/`:
 
 ```text
-init.lua      -- returns one spec or an array of specs
-options.lua   -- plain table passed to setup()/opts (optional)
-keymaps.lua   -- keys spec table or a function that registers maps (optional)
+lua/qfioofa/
+├── init.lua                  -- boot only
+├── core/                     -- utils.lua, buffers.lua (no plugin knowledge!)
+├── options/                  -- options, keymaps, commands, autocommand
+├── pluginManager/            -- profile.lua, specs.lua, backends/{lazy,pack}.lua
+├── languages/<ft>/           -- init.lua, options.lua, keymaps.lua (+ own submodules)
+└── plugins/<name>/           -- init.lua, options.lua, keymaps.lua (+ allowed extras)
+    └── _disabled/<name>/     -- never scanned or loaded
 ```
 
-Keep options and keymaps out of `init.lua` when they grow beyond a few lines.
+**Layer rules (enforced by `make check-docs`):**
+
+- `core/`, `options/`, `languages/` must not `require("qfioofa.plugins....")` —
+  the core never knows about plugins. Plugin-specific behaviour lives in the
+  plugin module (e.g. `plugins/neo-tree` registers its buffer-order provider via
+  `core.buffers.register`, `plugins/lspconfig/pickers.lua` owns the LSP pickers).
+- A plugin directory contains only `init.lua`, `options.lua`, `keymaps.lua` plus
+  files listed in `scripts/docs/meta.lua` → `M.plugin_files[name]`. Any other
+  `.lua` file is a hard error.
+- If a directory has `keymaps.lua` or `options.lua`, some file in that directory
+  must require it (no orphans, nothing unused).
+
+**Plugin module contract (`plugins/<name>/`):**
+
+- `init.lua` — the only place with a spec; returns a spec table or an array of
+  spec tables. It must not contain `vim.keymap.set`, inline options or setup
+  logic (`config` may only delegate to a module).
+- `options.lua` — plain data (or a table with small helper closures) passed to
+  `setup()`. Never registers mappings.
+- `keymaps.lua` — a `keys` spec table (`{ lhs, rhs, desc = ... }`, passed as
+  `keys = require(...)`) or, for plugin-driven registration (LspAttach /
+  `on_attach`), a module whose `setup()`/function the plugin's `config` calls.
+  Its global keys are passed to the spec via `keys` (see
+  `plugins/nvim-tree`: `keymaps.keys` + `keymaps.on_attach`).
+- Extra submodules (`pickers.lua`, `render.lua`, `winbar.lua`, …) only when the
+  plugin really needs them, declared in `meta.plugin_files`.
+
+**Language module contract (`languages/<ft>/`):**
+
+- `init.lua` returns `{ ft = { ... }, setup = optional, start = function() }`.
+  `setup()` runs once at startup (filetype detection and the like), `start()`
+  runs on every matching `FileType` and only touches the current buffer:
+  buffer-local options (`vim.bo`) and `keymaps.lua` (`buffer = true`).
+- `options.lua` — data: filetypes, indent, root markers, jdtls settings.
+- `keymaps.lua` — buffer-local mappings via `setup()`.
+- Registration is centralised in `languages/init.lua` (`LANGUAGES` list); there
+  is no other list of languages.
+
+**Naming and hygiene:**
+
+- snake_case for locals, modules and public functions (`save_init`, `is_editable`,
+  `find_source_file`); no camelCase helpers, no `javaDoc.lua`-style file names.
+- Module tables are `M`; private helpers are `local function`.
+- Errors: `pcall(require, "<pkg>")` for optional plugins, and report problems
+  with `vim.notify(..., vim.log.levels.WARN|ERROR)` — never `print()`.
+- Tabs, 80 columns, `stylua` with sorted requires; `luacheck std = "max"`.
 
 ## 5. Plugin spec contract
 
-A spec is a lazy.nvim-compatible table:
+Allowed spec fields:
 
 ```lua
 return {
-    "owner/repo",
-    event = "VeryLazy",          -- lazy only; ignored by pack
-    cmd = "SomeCommand",         -- lazy only; ignored by pack
-    ft = "java",                 -- lazy only; ignored by pack
-    dependencies = { "owner/other" },
-    build = ":TSUpdate",
-    opts = require("qfioofa.plugins.common.example.options"),
-    keys = require("qfioofa.plugins.common.example.keymaps"),
-    config = function() ... end,
+	"owner/repo",            -- or { {repo, ...}, ... } for several plugins
+	name = "...",            -- only when the plugin name differs from the repo
+	dir = "...",             -- local checkout (used instead of the repo URL)
+	version = "...",         -- pin (commit/tag/branch also accepted)
+	eager = true,            -- load at startup instead of on keys (lazy only)
+	enabled = false,         -- standard way to disable a plugin (see §6)
+	priority = 50,           -- order (higher first), default 50
+	dependencies = { "owner/dep", { "owner/dep2", build = "make" } },
+	build = ":TSUpdate",     -- or a shell command
+	keys = require("qfioofa.plugins.<name>.keymaps"),
+	config = function()
+		require("<pkg>").setup(require("qfioofa.plugins.<name>.options"))
+	end,
+	init = function() ... end, -- only for early side effects (undotree, notify)
 }
 ```
 
-Critical: the **pack backend does not implement lazy-loading semantics** for
-`event`, `cmd`, `ft`, or `lazy`. It registers `keys` itself, installs all specs,
-and runs `init`/`config` during startup. Do not make correctness depend on a
-plugin loading later. Optional plugin dependencies must tolerate `pcall(require,
-...)` failure.
+Forbidden on purpose (hard error in `make check-docs`):
 
-`build` strings are supported by both backends. `keys` is the only lazy-loading
-mechanism that works consistently: keep user-facing mappings there (or in a
-plugin's `keymaps.lua`) and always include `desc`.
+- `event`, `cmd`, `ft`, `lazy` — the pack backend ignores them, so they would
+  silently do nothing on the default profile;
+- `opts` and inline option/key tables — always use `options.lua` + an explicit
+  `config` that calls `setup(require(...options))`; the pack backend then no
+  longer has to guess the module name from the repo.
 
-## 6. Keymap contract
+The pack backend supports `dir`, `name`, `version/commit/tag/branch`,
+`dependencies`, `build`, `enabled`, `keys`, `config`, `init`. Optional plugin
+dependencies must tolerate `pcall(require, ...)` failure.
+
+## 6. Disabling a plugin
+
+Two mechanisms, both code-only:
+
+1. **`enabled = false` in the spec** (preferred): `specs.load()` drops the spec
+   before either backend sees it — it is not installed, not configured and its
+   `keys` are not registered. `make docs` still lists the module and marks its
+   mappings inactive. Remove the line to enable it again.
+2. **`lua/qfioofa/plugins/_disabled/<name>/`**: the whole module is moved out
+   of the scanned tree (for code that is kept for reference). Move it back under
+   `plugins/<name>/` to restore.
+
+Never comment out a spec body or leave `return {}` behind: both hide the module
+from the docs and make `make check-docs` drift.
+
+## 7. Keymap contract
 
 - Every custom mapping needs a `desc`. which-key and `:map` use it.
 - Global editor mappings belong in `options/keymaps.lua`.
-- Language and LSP mappings are **buffer-local** (`buffer = bufnr` or `buffer = true`).
+- Language and LSP mappings are **buffer-local** (`buffer = bufnr` or
+  `buffer = true`); never register them from `LspAttach` without a buffer.
 - Add a new `<leader>` prefix both to the mapping and to
-  `plugins/common/which-key/options.lua` as a `group`.
+  `plugins/which-key/options.lua` as a `group`.
 - Do not introduce two mappings with the same `(mode, lhs)` in the same scope.
-  Global vs buffer-local shadowing and buffer-vs-buffer conflicts must be recorded
-  in `BINDS.md` (the generator fails on undocumented overlaps).
-- Mappings for plugin option tables (cmp, tabout, Telescope prompt, dapui) need
-  an entry in `scripts/docs/meta.lua`; the generator validates both directions.
+  Global vs buffer-local shadowing must be recorded in `BINDS.md` (the generator
+  fails on undocumented overlaps).
+- Mappings for plugin option tables (cmp, tabout, Telescope prompt) need an
+  entry in `scripts/docs/meta.lua`; the generator validates both directions.
 - After any keymap change: `make docs && make check-docs`.
 
-## 7. Recipes
+## 8. Recipes
 
 ### Add a plugin
 
-1. Create `lua/qfioofa/plugins/common/<name>/init.lua`.
-2. Put non-trivial options in `options.lua`, keymaps in `keymaps.lua`.
-3. Verify both profiles: `NVIM_PROFILE=lazy nvim` and `NVIM_PROFILE=pack nvim`.
-4. Add the plugin to a BINDS section in `scripts/docs/meta.lua` if it has custom
-   mappings; otherwise it falls into "other".
-5. Run `make docs`.
+1. Create `lua/qfioofa/plugins/<name>/init.lua` (spec only).
+2. Put options in `options.lua`, mappings in `keymaps.lua`, and pass them via
+   `config` + `keys`.
+3. If the plugin needs extra files, add them to `meta.plugin_files[name]`.
+4. Verify both profiles: `NVIM_PROFILE=lazy nvim` and `NVIM_PROFILE=pack nvim`.
+5. Add the plugin to a BINDS section in `scripts/docs/meta.lua` if it has custom
+   mappings; otherwise it falls into "other". Run `make docs`.
 
 ### Add a keymap
 
 1. Put it in the right scope (global editor vs language/LSP buffer).
 2. Add `desc`.
 3. Add the which-key group if you introduced a new prefix.
-4. Run `make docs`; fix any overlap reported by `make check-docs`.
+4. Run `make docs`; fix anything `make check-docs` reports.
 
 ### Add a language
 
-1. Create `lua/qfioofa/languages/<ft>.lua` with `M.start()`.
-2. Register it in `lua/qfioofa/languages/init.lua`.
-3. Keep keymaps buffer-local and add them to BINDS via the generator.
+1. Create `lua/qfioofa/languages/<ft>/{init,options,keymaps}.lua`; `init.lua`
+   returns `{ ft = {...}, setup = optional, start = ... }`.
+2. Append the module name to `LANGUAGES` in `languages/init.lua`.
+3. Keep keymaps buffer-local; `make docs` collects them into the language
+   section automatically.
 
 ### Add an option, autocmd, or command
 
 - Global options: `options/options.lua`.
-- Autocmds: `options/autocommand.lua`.
+- Autocmds: `options/autocommand.lua` (global only — language settings belong to
+  the language module).
 - User commands: `options/commands.lua` or the owning module's `setup()`.
 
-## 8. Commands
+## 9. Commands
 
 ```bash
 make docs          # regenerate AGENTS.md and BINDS.md
-make check-docs    # fail if docs are stale or overlaps/metadata are wrong
-make self-test     # generator assertions (expected bindings, desc, determinism)
+make check-docs    # fail if docs are stale, overlaps/metadata are wrong, or the module standard is violated
+make self-test     # generator assertions + pack backend unit tests
 make fmt           # stylua lua scripts
 make fmt-check     # stylua --check lua scripts
 make lint          # luacheck lua scripts
@@ -550,29 +635,30 @@ nvim --clean -l scripts/gen_docs.lua --write
 
 User commands owned by this config:
 
-- `:JNew` — create a Java file with package, imports and a starter type.
-- `:AgentMode plan|build` — switch the Avante agent between read-only planning
-  and editing; plan mode also blocks MCP mutations.
+- `:JNew` — create a Java file with package, imports and a starter type
+  (`languages/java/newfile.lua`).
 - `:PackUpdate`, `:PackList`, `:PackDel` — native `vim.pack` management (pack profile).
 - `:MasonToolsInstall` — install/update Mason tools when the LSP bootstrap asks for it.
 
-## 9. Style and safety
+## 10. Style and safety
 
 - Lua with tabs, `stylua` config in `stylua.toml` (80 columns, sorted requires).
 - `luacheck` uses `std = "max"` and global `vim`.
 - Prefer `pcall(require, ...)` for optional plugins; never let a missing optional
   plugin abort startup.
 - Do not edit `lazy-lock.json`, `nvim-pack-lock.json`, runtime data, or `result/`.
-- Do not add secrets, tokens, or machine-specific absolute paths.
+- Do not add secrets, tokens, or machine-specific absolute paths to the config;
+  environment-specific paths come from `vim.env` (see `CONFLIRA_DIR`,
+  `JAVA_HOME`/`JDTLS_JAVA_HOME`) or from an `options.lua`.
 - Keep Windows compatibility: use `vim.fn.stdpath`, `vim.fs`, and the existing
   PowerShell branch in `options/options.lua`.
 - Do not commit or push unless the user explicitly asks.
 
-## 10. Known issues and caveats
+## 11. Known issues and caveats
 
 __KNOWN_ISSUES__
 
-## 11. Documentation sync contract
+## 12. Documentation sync contract
 
 - The Lua config is the source of truth; `AGENTS.md` and `BINDS.md` are generated
   artifacts (except the hand-written prose templates in `scripts/docs/render.lua`).
@@ -580,47 +666,60 @@ __KNOWN_ISSUES__
   then run `make docs`.
 - `make check-docs` regenerates into a temporary file and diffs it against the
   repository. CI runs the same command and fails on drift.
-- Unknown overlaps, missing `desc`, stale internal metadata, and missing
-  which-key groups are hard failures.
+- Hard failures: unknown overlaps, missing `desc`, stale internal metadata,
+  missing which-key groups, forbidden spec fields, non-standard plugin files,
+  `vim.keymap.set` in a plugin `init.lua`, core→plugin requires, orphaned
+  `keymaps.lua`/`options.lua`, plugin or language modules without `init.lua`.
 - If a new plugin/keymap does not fit an existing section, add the mapping to
   `scripts/docs/meta.lua` instead of accepting a misleading BINDS entry.
 
-## 12. References
+## 13. References
 
 - `README.md` — installation, wipe, Nix, useful commands.
 - `BINDS.md` — complete generated keymap reference.
 - `flake.nix` — pinned Neovim builds, FHS wrapper, Home Manager module.
-- `scripts/docs/meta.lua` — section order and curated internal descriptions.
+- `scripts/docs/meta.lua` — section order, plugin files, curated descriptions.
+- `lua/qfioofa/plugins/_disabled/README.md` — how to re-enable disabled modules.
 ]==]
+
+	local language_names = list_dirs_with_init(root .. "/lua/qfioofa/languages")
+	for i, value in ipairs(language_names) do
+		language_names[i] = code(value)
+	end
+
+	local disabled = {}
+	for _, layer in ipairs({ "common", "v012", "legacy" }) do
+		for _, item in
+			ipairs(list_dir(root .. "/lua/qfioofa/plugins/_disabled/" .. layer))
+		do
+			if
+				item.type == "directory"
+				and file_exists(
+					root
+						.. "/lua/qfioofa/plugins/_disabled/"
+						.. layer
+						.. "/"
+						.. item.name
+						.. "/init.lua"
+				)
+			then
+				disabled[#disabled + 1] = item.name
+			end
+		end
+	end
+	table.sort(disabled)
 
 	local stats = {
 		"- Active custom mappings: **" .. data.stats.bindings .. "**",
 		"- All captured entries (including inactive/neutral): **"
 			.. data.stats.all_entries
 			.. "**",
-		"- Plugin modules: `common` = "
-			.. #vim.tbl_keys(data.inventory.common)
-			.. ", `v011` = "
-			.. #vim.tbl_keys(data.inventory.v011)
-			.. ", `v012` = "
-			.. #vim.tbl_keys(data.inventory.v012),
-		"- Language modules: " .. table.concat(
-			(function()
-				local names = {}
-				for _, item in
-					ipairs(list_dir(root .. "/lua/qfioofa/languages"))
-				do
-					if
-						item.name:match("%.lua$")
-						and item.name ~= "init.lua"
-					then
-						names[#names + 1] = code(item.name:gsub("%.lua$", ""))
-					end
-				end
-				return names
-			end)(),
-			", "
-		),
+		"- Plugin modules: **"
+			.. #vim.tbl_keys(data.inventory)
+			.. "** (disabled: "
+			.. (#disabled > 0 and table.concat(disabled, ", ") or "none")
+			.. ")",
+		"- Language modules: " .. table.concat(language_names, ", "),
 	}
 
 	local text = template

@@ -1,12 +1,13 @@
-local utils = require("qfioofa.utils")
+local utils = require("qfioofa.core.utils")
 local root = utils.roots.options
-local saveInit = utils.saveInit
+local save_init = utils.save_init
+
+local MODULES = { "options", "keymaps", "commands", "autocommand" }
 
 local function main()
-	saveInit(root .. "options", "")
-	saveInit(root .. "keymaps", "")
-	saveInit(root .. "commands", "")
-	saveInit(root .. "autocommand", "")
+	for _, name in ipairs(MODULES) do
+		save_init(root .. name)
+	end
 end
 
 return main

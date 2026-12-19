@@ -1,5 +1,5 @@
 local function main()
-	require("qfioofa.java.newfile").setup()
+	require("qfioofa.languages.java.newfile").setup()
 end
 
 return main

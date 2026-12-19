@@ -85,6 +85,24 @@ M.plugin_sections = {
 	["undotree"] = "misc",
 }
 
+-- Extra Lua files a plugin directory is allowed to contain besides the
+-- standard init.lua / options.lua / keymaps.lua. Anything else is a hard error
+-- in `make check-docs` (see AGENTS.md "Module standard").
+M.plugin_files = {
+	lspconfig = { "notify.lua", "patch_sqlls.lua", "pickers.lua", "shared.lua" },
+	neogen = { "java_doc.lua" },
+	notify = { "render.lua" },
+	snacks = { "actions.lua", "picker.lua", "picker_opts.lua" },
+	toggleterm = { "winbar.lua" },
+	treesitter = {
+		"config.lua",
+		"main.lua",
+		"parsers.lua",
+		"patch.lua",
+		"plantuml.lua",
+	},
+}
+
 -- Descriptions for mappings configured through plugin option tables instead of
 -- vim.keymap.set / lazy `keys` specs. The collector validates that keys in the
 -- config still match these tables; an unknown key is a hard error.

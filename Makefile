@@ -10,6 +10,7 @@ check-docs:
 
 self-test:
 	$(NVIM) --clean -l scripts/gen_docs.lua --self-test
+	$(NVIM) --clean -l scripts/pack_demo.lua
 
 fmt:
 	stylua lua scripts

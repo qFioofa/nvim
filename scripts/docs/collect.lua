@@ -800,7 +800,7 @@ function M.collect(opts)
 		current = nil,
 		client = nil,
 		entries = {},
-		inventory = { common = {}, v011 = {}, v012 = {} },
+		inventory = {},
 		groups = {},
 		errors = {},
 		sequence = 0,
@@ -834,10 +834,7 @@ function M.collect(opts)
 	local cache, loaded, source_of = {}, {}, {}
 	local overrides = {
 		["nvim-tree.api"] = function(r)
-			return make_tree_api(
-				r,
-				"lua/qfioofa/plugins/common/nvim-tree/keymaps.lua"
-			)
+			return make_tree_api(r, "lua/qfioofa/plugins/nvim-tree/keymaps.lua")
 		end,
 	}
 	local env = setmetatable({
@@ -874,8 +871,8 @@ function M.collect(opts)
 		context = "ruby",
 		plugin = "languages",
 	}, function()
-		local ruby = load_path("lua/qfioofa/languages/ruby.lua")
-		ruby.start()
+		local ruby = load_path("lua/qfioofa/languages/ruby/keymaps.lua")
+		ruby.setup()
 	end)
 
 	with_context({
@@ -884,12 +881,11 @@ function M.collect(opts)
 		context = "java",
 		plugin = "languages",
 	}, function()
-		local java = load_path("lua/qfioofa/languages/java.lua")
-		java.start()
+		local java = load_path("lua/qfioofa/languages/java/keymaps.lua")
+		java.jdtls({})
 	end)
 
-	local lsp_keymaps =
-		load_path("lua/qfioofa/plugins/common/lspconfig/keymaps.lua")
+	local lsp_keymaps = load_path("lua/qfioofa/plugins/lspconfig/keymaps.lua")
 	local clients = {
 		{
 			name = "ts_ls",
@@ -919,40 +915,7 @@ function M.collect(opts)
 	end
 	state.client = nil
 
-	with_context({
-		section = "find",
-		scope = "global",
-		context = "global",
-		plugin = "hover",
-	}, function()
-		local keymaps =
-			load_path("lua/qfioofa/plugins/common/hover/keymaps.lua")
-		keymaps()
-	end)
-
-	with_context({
-		section = "ui",
-		scope = "global",
-		context = "global",
-		plugin = "noice",
-	}, function()
-		local keymaps =
-			load_path("lua/qfioofa/plugins/common/noice/keymaps.lua")
-		keymaps()
-	end)
-
-	with_context({
-		section = "inactive",
-		scope = "global",
-		context = "dap",
-		plugin = "dap",
-		inactive = true,
-	}, function()
-		local keymaps = load_path("lua/qfioofa/plugins/common/dap/keymaps.lua")
-		keymaps()
-	end)
-
-	local tree = load_path("lua/qfioofa/plugins/common/nvim-tree/keymaps.lua")
+	local tree = load_path("lua/qfioofa/plugins/nvim-tree/keymaps.lua")
 	with_context({
 		section = "tree",
 		scope = "tree",
@@ -961,29 +924,8 @@ function M.collect(opts)
 	}, function()
 		tree.on_attach(1)
 	end)
-	with_context({
-		section = "tree",
-		scope = "global",
-		context = "global",
-		plugin = "nvim-tree",
-	}, function()
-		tree.global()
-	end)
-
-	local neo_tree =
-		load_path("lua/qfioofa/plugins/common/neo-tree/keymaps.lua")
-	with_context({
-		section = "buffers",
-		scope = "global",
-		context = "global",
-		plugin = "neo-tree",
-	}, function()
-		neo_tree.global()
-	end)
-
 	do
-		local snacks =
-			load_path("lua/qfioofa/plugins/common/snacks/options.lua")
+		local snacks = load_path("lua/qfioofa/plugins/snacks/options.lua")
 		local keys = snacks.dashboard
 				and snacks.dashboard.preset
 				and snacks.dashboard.preset.keys
@@ -998,9 +940,9 @@ function M.collect(opts)
 				section = "dashboard",
 				plugin = "snacks",
 				action = key.action,
-				source = "lua/qfioofa/plugins/common/snacks/options.lua",
+				source = "lua/qfioofa/plugins/snacks/options.lua",
 				line = line_of(
-					root .. "/lua/qfioofa/plugins/common/snacks/options.lua",
+					root .. "/lua/qfioofa/plugins/snacks/options.lua",
 					'key = "' .. tostring(key.key) .. '"'
 				),
 			})
@@ -1008,7 +950,7 @@ function M.collect(opts)
 	end
 
 	do
-		local cmp = load_path("lua/qfioofa/plugins/common/cmp/options.lua")
+		local cmp = load_path("lua/qfioofa/plugins/cmp/options.lua")
 		local actual = {}
 		for lhs in pairs(cmp.mapping or {}) do
 			actual[lhs] = true
@@ -1025,9 +967,9 @@ function M.collect(opts)
 					context = "cmp",
 					section = "internal",
 					plugin = "cmp",
-					source = "lua/qfioofa/plugins/common/cmp/options.lua",
+					source = "lua/qfioofa/plugins/cmp/options.lua",
 					line = line_of(
-						root .. "/lua/qfioofa/plugins/common/cmp/options.lua",
+						root .. "/lua/qfioofa/plugins/cmp/options.lua",
 						lhs
 					),
 				})
@@ -1042,8 +984,7 @@ function M.collect(opts)
 	end
 
 	do
-		local tabout =
-			load_path("lua/qfioofa/plugins/common/tabout/options.lua")
+		local tabout = load_path("lua/qfioofa/plugins/tabout/options.lua")
 		local actual = {
 			[tabout.tabkey] = true,
 			[tabout.backwards_tabkey] = true,
@@ -1064,9 +1005,9 @@ function M.collect(opts)
 					context = "tabout",
 					section = "internal",
 					plugin = "tabout",
-					source = "lua/qfioofa/plugins/common/tabout/options.lua",
+					source = "lua/qfioofa/plugins/tabout/options.lua",
 					line = line_of(
-						root .. "/lua/qfioofa/plugins/common/tabout/options.lua",
+						root .. "/lua/qfioofa/plugins/tabout/options.lua",
 						tostring(lhs)
 					),
 				})
@@ -1081,8 +1022,7 @@ function M.collect(opts)
 	end
 
 	do
-		local telescope =
-			load_path("lua/qfioofa/plugins/common/telescope/options.lua")
+		local telescope = load_path("lua/qfioofa/plugins/telescope/options.lua")
 		local actual = {}
 		for lhs in pairs(telescope.defaults.mappings.i or {}) do
 			actual[lhs] = true
@@ -1104,10 +1044,9 @@ function M.collect(opts)
 					context = "telescope",
 					section = "internal",
 					plugin = "telescope",
-					source = "lua/qfioofa/plugins/common/telescope/options.lua",
+					source = "lua/qfioofa/plugins/telescope/options.lua",
 					line = line_of(
-						root
-							.. "/lua/qfioofa/plugins/common/telescope/options.lua",
+						root .. "/lua/qfioofa/plugins/telescope/options.lua",
 						lhs
 					),
 				})
@@ -1122,7 +1061,8 @@ function M.collect(opts)
 	end
 
 	do
-		local dap = load_path("lua/qfioofa/plugins/common/dap/options.lua")
+		local dap =
+			load_path("lua/qfioofa/plugins/_disabled/common/dap/options.lua")
 		for name, keys in pairs(dap.mappings or {}) do
 			if type(keys) ~= "table" then
 				keys = { keys }
@@ -1137,9 +1077,10 @@ function M.collect(opts)
 					section = "inactive",
 					plugin = "dap",
 					inactive = true,
-					source = "lua/qfioofa/plugins/common/dap/options.lua",
+					source = "lua/qfioofa/plugins/_disabled/common/dap/options.lua",
 					line = line_of(
-						root .. "/lua/qfioofa/plugins/common/dap/options.lua",
+						root
+							.. "/lua/qfioofa/plugins/_disabled/common/dap/options.lua",
 						tostring(name) .. " ="
 					),
 				})
@@ -1148,17 +1089,15 @@ function M.collect(opts)
 	end
 
 	do
-		local which_key =
-			load_path("lua/qfioofa/plugins/common/which-key/options.lua")
+		local which_key = load_path("lua/qfioofa/plugins/which-key/options.lua")
 		for _, item in ipairs(which_key.spec or {}) do
 			if item.group and type(item[1]) == "string" then
 				state.groups[#state.groups + 1] = {
 					prefix = item[1],
 					label = item.group,
-					source = "lua/qfioofa/plugins/common/which-key/options.lua",
+					source = "lua/qfioofa/plugins/which-key/options.lua",
 					line = line_of(
-						root
-							.. "/lua/qfioofa/plugins/common/which-key/options.lua",
+						root .. "/lua/qfioofa/plugins/which-key/options.lua",
 						item[1]
 					),
 				}
@@ -1166,17 +1105,135 @@ function M.collect(opts)
 		end
 	end
 
-	for _, group in ipairs({ "common", "v011", "v012" }) do
-		local base = root .. "/lua/qfioofa/plugins/" .. group
-		for _, name in ipairs(list_dirs(base)) do
-			local init_path = base .. "/" .. name .. "/init.lua"
-			if file_exists(init_path) then
+	local plugin_root = root .. "/lua/qfioofa/plugins"
+	local FORBIDDEN_SPEC_FIELDS = { "event", "cmd", "ft", "lazy", "opts" }
+	local STANDARD_FILES = { "init.lua", "options.lua", "keymaps.lua" }
+
+	local function list_files(dir)
+		local out = {}
+		local ok, iter, iter_state = pcall(vim.fs.dir, dir)
+		if ok and iter then
+			for name, typ in iter, iter_state do
+				if typ == "file" and name:match("%.lua$") then
+					out[#out + 1] = name
+				end
+			end
+		end
+		table.sort(out)
+		return out
+	end
+
+	local function dir_requires(dir, module)
+		for _, name in ipairs(list_files(dir)) do
+			local content = read_file(dir .. "/" .. name) or ""
+			if content:find(module, 1, true) then
+				return true
+			end
+		end
+		return false
+	end
+
+	local function scan_layer(dir)
+		local ok, iter, iter_state = pcall(vim.fs.dir, dir)
+		if not ok or not iter then
+			return
+		end
+		for name, typ in iter, iter_state do
+			local path = dir .. "/" .. name
+			if typ == "directory" then
+				scan_layer(path)
+			elseif name:match("%.lua$") then
+				local content = read_file(path) or ""
+				if content:find('require("qfioofa.plugins.', 1, true) then
+					state.errors[#state.errors + 1] = "core purity: "
+						.. relpath(root, path)
+						.. " requires a plugin module"
+				end
+			end
+		end
+	end
+
+	for _, layer in ipairs({ "core", "options", "languages" }) do
+		scan_layer(root .. "/lua/qfioofa/" .. layer)
+	end
+
+	for _, name in ipairs(list_dirs(root .. "/lua/qfioofa/languages")) do
+		if
+			not file_exists(
+				root .. "/lua/qfioofa/languages/" .. name .. "/init.lua"
+			)
+		then
+			state.errors[#state.errors + 1] = "language "
+				.. name
+				.. ": missing init.lua"
+		end
+	end
+
+	for _, name in ipairs(list_dirs(plugin_root)) do
+		if name:sub(1, 1) ~= "_" then
+			local dir = plugin_root .. "/" .. name
+			local init_path = dir .. "/init.lua"
+			if not file_exists(init_path) then
+				state.errors[#state.errors + 1] = "plugin "
+					.. name
+					.. ": missing init.lua"
+			else
+				local files = list_files(dir)
+				local allowed = {}
+				for _, f in ipairs(STANDARD_FILES) do
+					allowed[f] = true
+				end
+				for _, f in ipairs(meta.plugin_files[name] or {}) do
+					allowed[f] = true
+				end
+				for _, f in ipairs(files) do
+					if not allowed[f] then
+						state.errors[#state.errors + 1] = "plugin "
+							.. name
+							.. ": non-standard file "
+							.. f
+							.. " (add it to meta.plugin_files if intentional)"
+					end
+				end
+
+				local init_source = read_file(init_path) or ""
+				if init_source:find("vim.keymap.set", 1, true) then
+					state.errors[#state.errors + 1] = "plugin "
+						.. name
+						.. ": vim.keymap.set in init.lua (move it to keymaps.lua)"
+				end
+
+				local prefix = "qfioofa.plugins." .. name .. "."
+				if file_exists(dir .. "/keymaps.lua") then
+					if not dir_requires(dir, prefix .. "keymaps") then
+						state.errors[#state.errors + 1] = "plugin "
+							.. name
+							.. ": keymaps.lua is not required anywhere"
+					end
+				end
+				if file_exists(dir .. "/options.lua") then
+					if not dir_requires(dir, prefix .. "options") then
+						state.errors[#state.errors + 1] = "plugin "
+							.. name
+							.. ": options.lua is not required anywhere"
+					end
+				end
+
 				local mod = load_module(init_path, env, cache, loaded)
 				local specs = normalize_specs(mod)
-				local inventory = state.inventory[group]
+				local inventory = state.inventory
 				inventory[name] = inventory[name] or { repos = {}, keys = 0 }
 				local section = meta.plugin_section(name)
 				for _, spec in ipairs(specs) do
+					for _, field in ipairs(FORBIDDEN_SPEC_FIELDS) do
+						if spec[field] ~= nil then
+							state.errors[#state.errors + 1] = "plugin "
+								.. name
+								.. ": spec field `"
+								.. field
+								.. "` is not allowed (see AGENTS.md module standard)"
+						end
+					end
 					local repo = spec[1]
 					if not vim.tbl_contains(inventory[name].repos, repo) then
 						inventory[name].repos[#inventory[name].repos + 1] = repo
@@ -1197,13 +1254,11 @@ function M.collect(opts)
 		end
 	end
 
-	for _, entries in pairs(state.inventory) do
-		for name, item in pairs(entries) do
-			item.keys = 0
-			for _, entry in ipairs(state.entries) do
-				if entry.plugin == name and not entry.inactive then
-					item.keys = item.keys + 1
-				end
+	for name, item in pairs(state.inventory) do
+		item.keys = 0
+		for _, entry in ipairs(state.entries) do
+			if entry.plugin == name and not entry.inactive then
+				item.keys = item.keys + 1
 			end
 		end
 	end

@@ -1,17 +1,16 @@
-local utils = require("qfioofa.utils")
-local saveInit = utils.saveInit
+local utils = require("qfioofa.core.utils")
+local save_init = utils.save_init
+local roots = utils.roots
 
 local order = {
-	"options",
-	"pluginManager",
-	"languages",
+	roots.options .. "init",
+	roots.pluginManager .. "init",
+	roots.languages .. "init",
 }
 
 local function main()
-	local enter = ".init"
-
-	for _, pack in ipairs(order) do
-		saveInit(pack .. enter)
+	for _, module in ipairs(order) do
+		save_init(module)
 	end
 end
 
