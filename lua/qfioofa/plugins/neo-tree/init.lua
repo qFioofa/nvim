@@ -112,11 +112,11 @@ local function config()
 	local group =
 		vim.api.nvim_create_augroup("qfioofa_neo_tree", { clear = true })
 
-	vim.api.nvim_create_autocmd("VimEnter", {
-		group = group,
-		once = true,
-		callback = open_on_start,
-	})
+	-- vim.api.nvim_create_autocmd("VimEnter", {
+	-- 	group = group,
+	-- 	once = true,
+	-- 	callback = open_on_start,
+	-- })
 
 	vim.api.nvim_create_autocmd({
 		"VimResized",
