@@ -1,3 +1,3 @@
 return {
-	variant = "muted",
+	variant = "main",
 }
